@@ -301,16 +301,32 @@ namespace Reader {
                     return build_list(items);
                 }
                 if(c == '.'){
-                    if(items.empty()) throw SchemeException::Reader_Error("点前面没有元素");
-                    s.get();//吃掉 '.'
-                    int n = s.peek();
-                    if(n != -1 && !Lexer::CharSets::is_delimiter(static_cast<char>(n)))
-                        throw SchemeException::Reader_Error("点没有单独成 token");
-                    Datum tail = read_datum(s);
-                    skip_blank(s);
-                    if(s.peek() != ')') throw SchemeException::Reader_Error("点后面只能跟一个 datum");
-                    s.get();
-                    return build_list(items, tail);
+                    // 以 '.' 开头的整个 token：可能是单独的点（点对），也可能是 '...'
+                    s.get();//吃掉开头的 '.'
+                    std::string tok = ".";
+                    while(true){
+                        int n = s.peek();
+                        if(n == -1) break;
+                        if(Lexer::CharSets::is_delimiter(static_cast<char>(n))) break;
+                        tok.push_back(static_cast<char>(s.get()));
+                    }
+
+                    if(tok == "."){
+                        // 单独的点：点对分隔符
+                        if(items.empty()) throw SchemeException::Reader_Error("点前面没有元素");
+                        Datum tail = read_datum(s);
+                        skip_blank(s);
+                        if(s.peek() != ')') throw SchemeException::Reader_Error("点后面只能跟一个 datum");
+                        s.get();
+                        return build_list(items, tail);
+                    }
+
+                    // '...' 这种以点开头的 token，按普通符号读
+                    if(auto d = atom_from_token(tok)){
+                        items.push_back(*d);
+                        continue;
+                    }
+                    throw SchemeException::Reader_Error("非法 token: " + tok);
                 }
                 items.push_back(read_datum(s));
             }
