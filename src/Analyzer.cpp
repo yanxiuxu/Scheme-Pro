@@ -131,7 +131,7 @@ namespace {
 
         ::Evaluator::EvalResult eval(::Frame::Env& e, bool b) const override
         {
-            ::Evaluator::EvalResult env = value->eval(e,b);
+            ::Evaluator::EvalResult env = value->eval(e,false);
             ::Datum_Utility::Datum d = std::get<::Datum_Utility::Datum>(env.result);
             e.set(depth,index,d);     
             return ::Evaluator::EvalResult(::Datum_Utility::Datum(new ::Datum_Utility::VoidDatum()));          // Subtask 3：eval value 后 env.set(depth, index, 值)
@@ -170,10 +170,15 @@ namespace {
 
         ::Evaluator::EvalResult eval(::Frame::Env& e, bool b) const override
         {
-            auto d = std::get<::Datum_Utility::Datum>(function->eval(e,b).result);
+            auto d = std::get<::Datum_Utility::Datum>(function->eval(e,false).result);
             std::vector<::Datum_Utility::Datum> values;
             for(int i = 0;i < (int)args.size();i ++){
-                values.emplace_back(std::get<::Datum_Utility::Datum>(args[i]->eval(e,b).result));
+                values.emplace_back(std::get<::Datum_Utility::Datum>(args[i]->eval(e,false).result));
+            }
+            // 在尾位置：不直接调用，把这次调用打包成 TailCall 交给外层循环
+            if (b) {
+                return ::Evaluator::EvalResult::tail_call(
+                    d, std::move(values), e.shared_from_this());
             }
             return ::Evaluator::EvalResult(::Evaluator::apply(d,values,e));                // Subtask 3：eval function、eval 各参数、apply
         }

@@ -203,8 +203,19 @@ namespace Evaluator {
     Datum evaluate(const ASTNodeBase& n, Env& e, bool b)//对 AST 求值
     {
         auto t = n.eval(e,b);
-        if(auto *r = std::get_if<Datum>(&t.result)) return *r;// TODO 求值：对一个 AST 求值；若实现了尾调用，这里也要一并处理。
-        evaluation_not_implemented();
+        // TODO 求值：对一个 AST 求值；若实现了尾调用，这里也要一并处理。
+        while(true){
+            if(auto *r = std::get_if<Datum>(&t.result)) return *r;
+            auto tc = std::get<TailCall>(t.result);
+
+            // 尾调用的对象必须是过程，否则转成 ProcedureDatum 是未定义行为
+            if (tc.procedure.getType() != Datum_Type::D_Primitive &&
+                tc.procedure.getType() != Datum_Type::D_Closure)
+                throw SchemeException::Unexpected_Type("尾调用的对象不是过程");
+
+            auto p = std::static_pointer_cast<ProcedureDatum>(tc.procedure.base);
+            t = p->apply(tc.arguments, *tc.environment);
+        }
     }
 
     /*
@@ -238,12 +249,27 @@ namespace Evaluator {
      */
     Datum apply(const Datum& proc, const std::vector<Datum>& args, Env& e)//调用一个过程值
     {
-        if (proc.getType() != Datum_Type::D_Primitive && proc.getType() != Datum_Type::D_Closure) evaluation_not_implemented();;
+        // 检查被调用的东西是不是过程；不是就抛类型错误
+        if (proc.getType() != Datum_Type::D_Primitive && proc.getType() != Datum_Type::D_Closure)
+            throw SchemeException::Unexpected_Type("不是过程");
 
         auto p = std::static_pointer_cast<ProcedureDatum>(proc.base);
         EvalResult r = p->apply(args, e);
-        if (auto* d = std::get_if<Datum>(&r.result)) return *d;
-        evaluation_not_implemented();
+        while(true){
+            // 算完了：从 EvalResult 里取出 Datum 返回
+            if (auto* d = std::get_if<Datum>(&r.result)) return *d;
+
+            // 是尾调用：在当前循环里继续执行，不增加 C++ 调用栈
+            auto tc = std::get<TailCall>(r.result);
+
+            // 尾调用的对象也必须是过程（比如 (1 2) 这种就会在这里被抓到）
+            if (tc.procedure.getType() != Datum_Type::D_Primitive &&
+                tc.procedure.getType() != Datum_Type::D_Closure)
+                throw SchemeException::Unexpected_Type("尾调用的对象不是过程");
+
+            auto ptr = std::static_pointer_cast<ProcedureDatum>(tc.procedure.base);
+            r = ptr->apply(tc.arguments,*tc.environment);
+        }
     }
 
     /*
